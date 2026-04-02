@@ -1,0 +1,145 @@
+ROM_Aussen:
+  corridor: 0
+  cyclelen: 30
+  heat_speed: 0
+  night_diff: 0
+  night_end: 0
+  night_start: 0
+  target_temp: 0
+ROM_Bad:
+  DAY_Fri:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Mon:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Sat:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Sun:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Thu:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Tue:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Wed:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  corridor: 0.5
+  cyclelen: 30
+  heat_speed: 0.1
+  night_diff: -10.0
+  night_end: 00:00
+  night_start: 00:00
+  target_temp: 15.0
+ROM_Gerald:
+  DAY_Fri:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Mon:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Sat:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Sun:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Thu:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Tue:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Wed:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  corridor: 0.5
+  cyclelen: 30
+  heat_speed: 0.8
+  night_diff: -10.0
+  night_end: 00:00
+  night_start: 00:00
+  target_temp: 15.0
+ROM_Kochen:
+  DAY_Fri:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Mon:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Sat:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Sun:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Thu:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Tue:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  DAY_Wed:
+    night_diff: -10.0
+    night_end: 00:00
+    night_start: 00:00
+    target_temp: 15.0
+  corridor: 0.5
+  cyclelen: 30
+  heat_speed: 0.15
+  night_diff: -10.0
+  night_end: 00:00
+  night_start: 00:00
+  target_temp: 15.0
+ROM_Wohnen:
+  corridor: 0.5
+  cyclelen: 30
+  heat_speed: 0.15
+  night_diff: -1.5
+  night_end: '8:30'
+  night_start: '20:30'
+  target_temp: 21.0

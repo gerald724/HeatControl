@@ -1,0 +1,58 @@
+﻿# zur Verfügung stehende Prüffunktionen:
+# SMA_20211027:  der Teilbaul wird betrachtet, wenn Tagesdatum kleiner als der angegebene Wert ist
+# GRT_20211027:  der Teilbaul wird betrachtet, wenn Tagesdatum größer als der angegebene Wert ist
+# DAY_<pattern>: der Teilbaul wird betrachtet, wenn die ersten dre Buchtaben des englichen Wochentagesnamen in <pattern> vorkommt
+# ROM_<raumname>: der Teilbaul wird betrachtet, wenn ein Wert für diesen Raumnamen gesucht wird.
+# Mittwochs bin ich im EB Büro
+DAY_Wed:
+    ROM_Gerald:
+        target_temp: 18
+#DAY_Sat:
+# Lösung für Wochenendausflug - nach dem WE immer wieder auskommentieren
+# speziell WE 30.+31. Oct 2021 sind wir in Michelbach
+# speziell WE 6.+7. Nov 2021 sind wir in Woltersburg
+#    target_temp: 19
+#DAY_Sun:
+#    night_end: 13
+ROM_Bad: 
+    target_temp: 23
+    corridor: 0.5
+    cyclelen: 30
+    night_start: 21
+    night_start_p: "20:45"
+    night_end: 6
+    night_end_p: "5:50"
+    night_diff: -3
+    heat_speed: 0.1
+ROM_Kochen: 
+    target_temp: 22
+    corridor: 0.5
+    cyclelen: 30
+    night_start: 20
+    night_end: 6
+    night_diff: -1.5
+    heat_speed: 0.15
+ROM_Wohnen: 
+    target_temp: 22
+    corridor: 0.5
+    cyclelen: 30
+    night_start: 21
+    night_end: 6
+    night_diff: -1.5
+    heat_speed: 0.15
+ROM_Gerald: 
+    target_temp: 23
+    corridor: 0.5
+    cyclelen: 30
+    night_start: 21
+    night_end: 7
+    night_diff: -4
+    heat_speed: 0.8
+ROM_Aussen: 
+    target_temp: 0
+    corridor: 0
+    cyclelen: 30
+    night_start: 0
+    night_end: 0
+    night_diff: 0
+    heat_speed: 0

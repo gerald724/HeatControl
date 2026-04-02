@@ -1,0 +1,13 @@
+*.log
+*.terminate_x
+venv
+__pycache__
+*.pyc
+*.pyo
+.DS_Store
+.idea
+.vscode
+.vs
+*.egg-info
+*.db
+
