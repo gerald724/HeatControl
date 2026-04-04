@@ -49,9 +49,6 @@ class MergeButton(ImageButton):
 class CloseButton(ImageButton):
     imgFile = 'widgets/images/CloseButton.png'
 
-class ChiroButton(ImageButton):
-    imgFile = 'widgets/images/chiro.png'
-
 class DaytimeButton(ImageButton):
     imgFile = 'widgets/images/daytime.png'
 

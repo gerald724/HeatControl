@@ -4,7 +4,7 @@ from datetime import datetime, date, time, timedelta
 
 from BerlinTimeZone import berlin_at, berlin_at, now_berlin
 from WeekCanvas import WeekCanvas
-from TimeRules.TimeRule import WorkTimeRule
+from TimeRules.TimeRule import TimeRule
 from language import DAYS
 
 def hexNum(str):
@@ -40,8 +40,8 @@ class MultiWeekCanvas(WeekCanvas):
         week = (y - self.top_ruler) // self.week_height
         week_day = int((x - self.left_ruler) / self.col_width)
         x_day_start = self.left_ruler + week_day * self.col_width
-        work_time = timeDiff(self.end_time, self.start_time) * ((x - x_day_start) / self.col_width)
-        only_time = (berlin_at(date.today(), self.start_time) + work_time).time()
+        calendar_time = timeDiff(self.end_time, self.start_time) * ((x - x_day_start) / self.col_width)
+        only_time = (berlin_at(date.today(), self.start_time) + calendar_time).time()
         date_time = self.display_start + timedelta(days=week * 7 + week_day, hours=only_time.hour, minutes=only_time.minute)
         return date_time
     

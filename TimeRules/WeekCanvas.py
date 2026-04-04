@@ -2,9 +2,11 @@ import tkinter as tk
 from PIL import Image, ImageTk
 from datetime import datetime, date, time, timedelta
 
-from BerlinTimeZone import berlin_at, berlin_at, now_berlin
-from TimeRules.TimeRule import WorkTimeRule
-from language import DAYS
+from ColorScale import ColorScale
+from TimeRules.RuleEditor import RuleEditor
+from TimeRules.BerlinTimeZone import berlin_at, berlin_at, now_berlin
+from TimeRules.TimeRule import TimeRule
+from TimeRules.language import DAYS
 
 def hexNum(str):
     return int('0x'+str, 16)
@@ -25,41 +27,50 @@ class WeekCanvas(tk.Canvas):
         if 'end_time' in kwargs:
             self.end_time = kwargs['end_time']
             del kwargs['end_time']
-        if 'wte' in kwargs:
-            self.wte = kwargs['wte']
-            del kwargs['wte']
+        if 'targets' in kwargs:
+            self.targets = kwargs['targets']
+            del kwargs['targets']
+        if 'root_window' in kwargs:
+            self.root_window = kwargs['root_window']
+            del kwargs['root_window']
+        if 'start_date' in kwargs:
+            self.display_start = berlin_at(kwargs['start_date'], 0)
+            del kwargs['start_date']
+        if 'rule_class' in kwargs:
+            self.rule_class = kwargs['rule_class']
+            del kwargs['rule_class']
         super().__init__(master, **kwargs)
 
+        self.display_end = self.display_start + timedelta(days=self.day_count)
         self.master = master
         self.left_ruler = 60
         self.top_ruler = 30
-        self.slot_minutes = 20
+        self.height = 300   
+        self.width = 500
+        self.col_width = (self.width - self.left_ruler) / self.day_count
+        self.x_factor = 1
+        self.y_factor = 1
+        self.slot_minutes = 15
         self.chiro_index = 0            # only used in MultiWeekCanvas
-
-        image = Image.open('ico.png')
-        image = image.resize((self.left_ruler, self.left_ruler))
-        self.logo = ImageTk.PhotoImage(image)
 
         # Create a tooltip label (hidden by default)
         self.tooltip = tk.Label(self, bg="yellow", relief="solid", bd=1, padx=4, pady=2, font=(None, 12))
         self.tooltip.place_forget()
-        self.selected_worktime_rule = WorkTimeRule()
+        self.selected_time_rule = self.rule_class()
 
         self.drag_start_time = None
         # Bind hover events for rectangle
         self.bind("<Motion>", self.on_motion)
         self.bind("<Leave>", self.on_leave)
-        if not self.wte:
-            self.bind("<Button-3>", self.on_copy)
-        else:
-            self.bind("<ButtonPress-1>", self.on_left_press)
-            self.bind("<ButtonRelease-1>", self.on_left_release)
-            self.bind("<Double-Button-1>", self.on_double_click)
-            self.is_dragging = False
-            self.press_x = None
-            self.press_y = None
+        self.bind("<ButtonPress-1>", self.on_left_press)
+        self.bind("<ButtonRelease-1>", self.on_left_release)
+        self.bind("<Double-Button-1>", self.on_double_click)
+        self.is_dragging = False
+        self.press_x = None
+        self.press_y = None
         self.tooltip_activated = False
         self.bind("<Configure>", self.on_resize)
+        self.rule_editor = RuleEditor(self.targets, self.root_window, self.selected_time_rule)
 
     def set_chiro_index(self, index):
         self.chiro_index = index
@@ -78,19 +89,45 @@ class WeekCanvas(tk.Canvas):
     def on_left_release(self, event):
         if self.is_dragging:
             drag_end_time = self.get_date_from_position(event.x, event.y, round_up=True)
-            self.wte.new_rule(self.drag_start_time, drag_end_time)
+            self.rule_editor.new_rule(self.drag_start_time, drag_end_time)
             self.drag_start_time = None
             self.delete("drag_rect")
             self.is_dragging = False
-        else:           # simple click without drag - check if worktime rule was clicked
+            self.draw(self.display_start)
+        else:           # simple click without drag - check if rule was clicked
             overlapping = self.find_overlapping(event.x, event.y, event.x, event.y)
             for item in overlapping:
                 tags = self.gettags(item)
-                if "worktime_rule" in tags:
+                if "time_rule" in tags:
                     rule_id = int(tags[1])
-                    self.selected_worktime_rule.load_from_db(rule_id)
-                    self.selected_worktime_rule.update_selection(self)
+                    self.selected_time_rule.load_from_db(rule_id)
+                    self.selected_time_rule.update_selection(self)
                     break
+
+    def on_double_click(self, event):
+        # Cancel any drag operation
+        self.drag_start_time = None
+        self.is_dragging = False
+        self.delete("drag_rect")
+        
+        # Check if double-click is on an existing rect
+        overlapping = self.find_overlapping(event.x, event.y, event.x, event.y)
+        for item in overlapping:
+            tags = self.gettags(item)
+            rule = TimeRule()
+            max_priority = 0
+            max_id = None
+            if "time_rule" in tags:
+                rule_id = int(tags[1])
+                rule.load_from_db(rule_id)
+                if rule.priority is not None and rule.priority > max_priority:
+                    max_priority = rule.priority
+                    max_id = rule_id
+
+        if max_id is not None:
+            self.rule_editor.load_rule(max_id)
+            self.rule_editor.edit_rule()
+            self.draw(self.display_start)
 
     def on_motion(self, event):
         if self.tooltip_activated:
@@ -124,33 +161,16 @@ class WeekCanvas(tk.Canvas):
         else:
             self.tooltip.place_forget()
 
-        if self.wte:
-            if self.drag_start_time is not None and not self.is_dragging:
-                # Start drag only if mouse moved more than 3 pixels
-                if abs(event.x - self.press_x) > 3 or abs(event.y - self.press_y) > 3:
-                    self.is_dragging = True
-            if self.is_dragging:
-                self.drag_end_time = self.get_date_from_position(event.x, event.y, round_up=True)
-                self.update_drag_rectangle()
+        if self.drag_start_time is not None and not self.is_dragging:
+            # Start drag only if mouse moved more than 3 pixels
+            if abs(event.x - self.press_x) > 3 or abs(event.y - self.press_y) > 3:
+                self.is_dragging = True
+        if self.is_dragging:
+            self.drag_end_time = self.get_date_from_position(event.x, event.y, round_up=True)
+            self.update_drag_rectangle()
 
     def get_free_slots_tooltip(self, dt, y):
         return ''
-
-    def on_double_click(self, event):
-        # Cancel any drag operation
-        self.drag_start_time = None
-        self.is_dragging = False
-        self.delete("drag_rect")
-        
-        # Check if double-click is on an existing rect
-        overlapping = self.find_overlapping(event.x, event.y, event.x, event.y)
-        for item in overlapping:
-            tags = self.gettags(item)
-            if "worktime_rule" in tags:
-                rule_id = int(tags[1])
-                self.wte.load_rule(rule_id)
-                self.wte.edit_rule()
-                break
 
     def on_leave(self, event):
         self.tooltip.place_forget()
@@ -174,6 +194,7 @@ class WeekCanvas(tk.Canvas):
         self.width = w
         self.height = h - self.top_ruler  # account for header height
         self.col_width = (w - self.left_ruler) / self.day_count
+        self.draw(self.display_start)
 
     def calculate_y(self, only_time):
         if isinstance(only_time, datetime):
@@ -219,12 +240,12 @@ class WeekCanvas(tk.Canvas):
             oval = self.create_oval(rect[0] - width_addon, rect[1]- height_addon, rect[2] + width_addon, rect[3] + height_addon, outline="red", width=4)
 
     def draw(self, display_start):
-        self.display_start = display_start
+        self.display_start = berlin_at(display_start, 0)
         self.display_end = self.display_start + timedelta(days=self.day_count)
         self.delete('all')
         self.slot_occupation = [[0 for x in range(24*3)] for y in range(self.day_count)]    # 3 slots per hour
         self.draw_grid()
-        self.create_image(30, 30, image=self.logo)      # coordinates are the center of the image
+        self.master.draw()
 
     def draw_top_ruler(self, date_format="%A, %d.%m"):
         # vertical columns for days
@@ -236,12 +257,10 @@ class WeekCanvas(tk.Canvas):
             colDate = (self.display_start + timedelta(days=i))
             # day header
             self.create_rectangle(x0, 0, x1, self.top_ruler, fill="#e0e0e0", outline="", tags="toplevel")
-            self.create_text((x0 + x1) / 2, 15, text=colDate.strftime(date_format), tags="toplevel", font=(None, round(12 * self.y_factor)))
-            self.create_line(x0, 0, x0, self.height, fill="#d0d0d0", tags="toplevel")
+            self.create_text((x0 + x1) / 2, 15, text=colDate.strftime(date_format), tags="toplevel", font=(None, round(14 * self.y_factor)))
+            self.create_line(x0, 0, x0, self.height, fill="#606060", tags="toplevel")
 
     def draw_grid(self):
-        self.draw_top_ruler()
-
         # horizontal hour lines and labels
         first_hour = self.start_time.hour + (1 if self.start_time.minute > 10 else 0)
         last_hour = self.end_time.hour - (1 if self.end_time.minute < 10 else 0)
@@ -252,11 +271,12 @@ class WeekCanvas(tk.Canvas):
                 next_y = self.calculate_y(h + 1)
                 self.create_rectangle(0, y, self.width, next_y, fill="#f0f0f0", outline="", tags="toplevel")
             self.create_line(self.left_ruler, y, self.width, y, fill="#a0a0a0", tags="toplevel", width=1)
-            self.create_text(self.left_ruler/2, y, text=f"{h}:00", anchor="center", tags="toplevel", font=(None, round(12 * self.y_factor)))
+            self.create_text(self.left_ruler/2, y, text=f"{h}:00", anchor="center", tags="toplevel", font=(None, round(14 * self.y_factor)))
             for min in range(self.slot_minutes, 60, self.slot_minutes):
                 y = self.calculate_y(time(h, min))
                 self.create_line(self.left_ruler, y, self.width, y, fill='#d8d8d8' if even else "#e8e8e8", tags="toplevel")
-                self.create_text(self.left_ruler, y, text=f"{h}:{min:02d}", anchor="e", tags="toplevel", font=(None, round(8 * self.y_factor)))
+#                self.create_text(self.left_ruler, y, text=f"{h}:{min:02d}", anchor="e", tags="toplevel", font=(None, round(10 * self.y_factor)))
+        self.draw_top_ruler()
 
         # apply a tag to shift drawing of events
 
@@ -298,35 +318,11 @@ class WeekCanvas(tk.Canvas):
             rects.append( (x0 + x_pad, y0 + y_pad, x1 - x_pad + self.col_width, y1 - y_pad) )
         return rects
 
-    def mark_non_working(self, chiro, start, end):
-        rects = self.calculate_slot_rects(start, end)
-        for pos in rects:
-            tooltip = f'{chiro.name}: Keine Arbeitszeit'
-            self.create_rectangle(pos[0], pos[1], pos[2], pos[3], fill=chiro.color, outline=chiro.color, stipple="gray50", width=1, tags=("ooo", tooltip))
-
     def draw_time(self):
         x0, y0 = self.calculate_time_position(date_time=now_berlin())
         if x0 >=0:
             self.create_line(x0, y0, x0 + self.col_width, y0, tags='current time', fill='red', width=3)
             self.create_oval(x0-5, y0-5, x0+5, y0+5, fill='red', width=0)
-
-    def draw_event(self, event):
-        rects = self.calculate_slot_rects(event.start, event.end)
-        for rect in rects:
-            # calculations for overlapping events and neccessary indent
-            day_index = (event.start - self.display_start).days
-            start_slot = event.start.hour * 3 + event.start.minute // 20
-            end_slot = event.end.hour * 3 + event.end.minute // 20
-            indent = 0
-            for i in range(start_slot, end_slot):
-                indent = max(self.slot_occupation[day_index][i], indent)
-            for i in range(start_slot, end_slot):
-                self.slot_occupation[day_index][i] += 1
-
-            color = event.chiro.color   
-            indent *= round(20 * self.x_factor)
-            tooltip = f'{event.chiro.name}: {event.title}'
-            self.create_labled_rectangle(rect[0] + indent, rect[1], rect[2], rect[3], event.title, fill=color, tags=("event", tooltip), outline="#5b5b5b")
 
     def create_labled_rectangle(self, x0, y0, x1, y1, label, **kwargs):
         self.create_rectangle(x0, y0, x1, y1, **kwargs)

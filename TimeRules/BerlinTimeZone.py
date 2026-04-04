@@ -35,6 +35,8 @@ def berlin_at(dt, hour, minute=0, second=0):
 def timestampFromDB(ts):
     if ts is None:
         return None
+    if isinstance(ts, datetime):
+        return ts.astimezone(BERLIN_TZ)
     if '+' in ts or '-' in ts[10:]:
         return datetime.fromisoformat(ts).astimezone(BERLIN_TZ)
     if len(ts) == 10:

@@ -1,9 +1,9 @@
 import tkinter as tk
 
-from widgets.ColorButton import ColorButton
+from TimeRules.widgets.ColorButton import ColorButton
 
 class StringsSelectionBox(tk.Frame):
-    def __init__(self, master, options, selected_options, type='multi', option_colors=None, on_toggle_callback=None):
+    def __init__(self, master, options, selected_options, type='multi', option_colors=None, on_toggle_callback=None, font=None):
         super().__init__(master)
         self.options = options
         self.type = type
@@ -15,7 +15,7 @@ class StringsSelectionBox(tk.Frame):
         self.option_buttons = {}
         for index, option in enumerate(options):
             fkt = lambda option=option: self.option_toggle(option)
-            btn = ColorButton(self, text=option, command=fkt, fg="black")
+            btn = ColorButton(self, text=option, command=fkt, fg="black", font=font)
             btn.grid(row=0, column=index, padx=10)
             self.option_buttons[option] = btn
         self.update_button_colors()

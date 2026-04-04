@@ -1,15 +1,13 @@
-from tkinter import Frame, Label, Spinbox, messagebox
-from datetime import datetime, timedelta
+import threading
+from tkinter import Frame, Label, Spinbox, messagebox, ttk
+from HeatControlUI.HeatControlRule import HeatControlRule, get_time_rules_for_room
+from TimeRules.Database import get_database
+from TimeRules.Holidays import get_all_holidays
+from TimeRules.language import MONTHS
+from datetime import datetime, time, timedelta
 from Chart import TemperatureChart
-
-def TimeSpinBox (parent, **kwargs):
-    """Create a Spinbox for time selection in HH:MM format"""
-    spinbox = Spinbox(parent,
-                      values=tuple(f"{h:02d}:{m:02d}" for h in range(24) for m in range(0, 60, 15)),
-                      width=8,
-                      wrap=True,
-                      **kwargs)
-    return spinbox
+from TimeRules.WeekCanvas import WeekCanvas
+from TimeRules.widgets.RepeatButton import RepeatButton
 
 class RoomFrame(Frame):
     room_colors = {
@@ -23,76 +21,98 @@ class RoomFrame(Frame):
     def __init__(self, parent, *args, **kwargs):
         if 'name' in kwargs:
             self.name = kwargs.pop('name')
-        if 'data' in kwargs:
-            self.data = kwargs.pop('data')
         if 'db' in kwargs:
             self.db = kwargs.pop('db')
+
+        self.rule_db = get_database()
         super().__init__(parent, *args, **kwargs)
         bg_color = self.room_colors[self.name]
-
+        self.configure(bg=bg_color)
+        self.rowconfigure(1, weight=1)
+        row = 0
         self.columnconfigure(0, weight=1)
-        self.columnconfigure(1, weight=1)
-        self.columnconfigure(2, weight=1)
-        self.columnconfigure(3, weight=1)
-        self.columnconfigure(4, weight=1)
-        self.configure(padx=10, pady=10, bg=bg_color)
 
-        self.param_names = ['target_temp', 'night_start', 'night_end', 'night_diff']
-        column_names = ["", "Zieltemperatur", "Beginn der Nacht", "Ende der Nacht", "Nacht-Absenkung"]
-        for label_text in column_names:
-            label = Label(self, text=label_text, bg=bg_color)
-            label.grid(row=0, column=column_names.index(label_text), padx=5, pady=5)
+        self.focus_date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        weekday = self.focus_date.weekday()  # Monday is 0 and Sunday is 6
+        self.focus_date -= timedelta(days=weekday)
 
-        self.row_names = ["Generell", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
-        for label_text in self.row_names:
-            label = Label(self, text=label_text+':', bg=bg_color)
-            label.grid(row=self.row_names.index(label_text)+1, column=0, padx=5, pady=5)
+        font = ("TkDefaultFont", 10)
+        header = ttk.Frame(self)
+        header.grid(row=row, column=0, columnspan=1, sticky="ew")
+        row += 1
+        header.columnconfigure(99, weight=1)        # spacer column for scroll buttons to be right aligned
 
-        self.widgets = [[] for _ in range(len(self.row_names))]
+        self.week_label = ttk.Label(header, text=MONTHS[self.focus_date.month - 1] + self.focus_date.strftime(' %Y (KW%W)'), font=(None, 14))
+        self.week_label.grid(row=0, column=0, sticky="w", padx=8, pady=6)
 
-        font = ('Arial', 16)
+        self.prev_button = RepeatButton(header, text="<", command=self.prev_week, repeat_command=self.prev_week_title_only)
+        self.prev_button.grid(row=0, column=100, padx=8)
+        self.next_button = RepeatButton(header, text=">", command=self.next_week, repeat_command=self.next_week_title_only)
+        self.next_button.grid(row=0, column=101, padx=8)
 
-        if self.name != "Aussen":
-            for r in range(len(self.row_names)):
-                w = Spinbox(self, from_=15.0, to=30.0, increment=0.5, width=5, font=font)
-                w.grid(row=r+1, column=1, padx=5, pady=5)
-                self.widgets[r].append(w)
-                w = TimeSpinBox(self, font=font)
-                w.grid(row=r+1, column=2, padx=5, pady=5)
-                self.widgets[r].append(w)
-                w = TimeSpinBox(self, font=font)
-                w.grid(row=r+1, column=3, padx=5, pady=5)
-                self.widgets[r].append(w)
-                w = Spinbox(self, from_=-10.0, to=0.0, increment=0.5, width=5, font=font)
-                w.grid(row=r+1, column=4, padx=5, pady=5)
-                self.widgets[r].append(w)
+
+        self.calendar = WeekCanvas(self, bg='#d0d0d0', targets=[self.name], root_window=self.master.master, 
+                                   day_count=7, start_time=time(5,0,0), end_time=time(22,0,0), start_date=self.focus_date, rule_class=HeatControlRule)
+        self.calendar.grid(row=row, column=0, columnspan=1, sticky="nsew", padx=0, pady=5)
+        row += 1
+#        self.bind("<Configure>", self.on_resize)
 
         self.chart = TemperatureChart(self)
-        self.chart.grid(row=len(self.row_names)+1, column=0, columnspan=5, sticky="nsew")
-        label = Label(self, text="Zeitraum in Tagen für Diagramm:", bg=bg_color)
-        label.grid(row=len(self.row_names)+2, column=0, columnspan=3, sticky='w')
-        self.chart_range_spin = Spinbox(self, from_=0.5, to=100, increment=0.5, width=5, font=font, command=self.load_data)
-        self.chart_range_spin.delete(0, 'end')
-        self.chart_range_spin.insert(0, '0.5')
-        self.chart_range_spin.grid(row=len(self.row_names)+2, column=3, padx=5, pady=5, sticky='w')
+        self.chart.grid(row=row, column=0, columnspan=1, sticky="nsew")
+        row += 1
         self._initialized = False
+#        if self.name == "Wohnen":
+#            timer = threading.Timer(0.2, self.draw)         # der Canvas muss erst in der Loop seine finalen Koordinaten bekommen, um korrekt zu zeichnen
+#            timer.start()
+
+    def next_week(self):
+        self.focus_date += timedelta(days=7)
+        self.draw()
+
+    def next_week_title_only(self):
+        self.focus_date += timedelta(days=7)
+        self.draw_title()
+
+    def prev_week(self):
+        self.focus_date -= timedelta(days=7)
+        self.draw()
+
+    def draw(self):
+        self.draw_title()
+        self.draw_holidays()
+        self.draw_rules()
+
+    def prev_week_title_only(self):
+        self.focus_date -= timedelta(days=7)
+        self.draw_title()
+
+    def draw_title(self):
+        self.week_label['text'] = MONTHS[self.focus_date.month - 1] + self.focus_date.strftime(' %Y (KW%W)')
+
+    def draw_rules(self):
+        cur = self.rule_db.conn.cursor()
+        rules = get_time_rules_for_room(cur, self.name, self.focus_date, self.focus_date + timedelta(days=6))
+        for rule in rules:
+            rule.draw(self.calendar)
+
+    def on_resize(self, event):
+        self.draw()
+
+    def draw_holidays(self):
+        holidays = self.rule_db.get_holidays(self.focus_date.date(), (self.focus_date + timedelta(days=6)).date())
+        for h in holidays:
+            self.calendar.draw_holiday(h[0], h[1])
 
     def on_first_show(self):
         self.load_data()
 
     def load_data(self):
         if self.name != "Aussen":
-            for r in range(len(self.row_names)):
-                day = self.row_names[r]
-                if day == "Generell":
-                    day = None
+            self.calendar.draw(self.focus_date)
+            self.draw_rules()
+            self.draw_holidays()
 
-                for param_name in self.param_names:
-                    self.widgets[r][self.param_names.index(param_name)].delete(0, 'end')
-                    value = self.data.get(room=self.name, day=day, hard=True, key=param_name)
-                    if value is not None:
-                        self.widgets[r][self.param_names.index(param_name)].insert(0, str(value))
-        days = float(self.chart_range_spin.get())
+        days = 7
         limit = datetime.now() - timedelta(hours=int(days * 24))
         valuepoints = int(days * 48) # 48 data points per day (every 30 minutes)
         grouping = max(1, int(round(valuepoints / 100)))  # Aim for around 100 points in the chart
@@ -110,27 +130,3 @@ class RoomFrame(Frame):
             messagebox.showerror("Fehler", f"Datenbankabfrage für Raum {self.name} fehlgeschlagen.")
             rows = []
         self.chart.update_chart([row[0] for row in rows], [row[1] for row in rows], [row[1]+row[2] for row in rows])
-
-
-    def save_data(self):
-        for r in range(len(self.row_names)):
-            day = self.row_names[r]
-            if day == "Generell":
-                day = None
-
-            for param_name in self.param_names:
-                value = self.widgets[r][self.param_names.index(param_name)].get()
-                if value == '':
-                    if r == 0:
-                        messagebox.showerror("Fehler", f"Genereller Wert für {param_name} im Raum {self.name} fehlt.")
-                        return False
-                    self.data.delete_key(room=self.name, day=day, key=param_name)
-                else:
-                    if param_name in ['target_temp', 'night_diff']:
-                        value = float(value)
-                    self.data.set(room=self.name, day=day, key=param_name, value=value)
-        return True
-        
-        
-
-        # Additional initialization can be added here if needed

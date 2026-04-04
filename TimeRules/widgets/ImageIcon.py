@@ -49,9 +49,6 @@ class MergeIcon(ImageIcon):
 class CloseIcon(ImageIcon):
     imgFile = 'widgets/images/CloseIcon.png'
 
-class ChiroIcon(ImageIcon):
-    imgFile = 'widgets/images/chiro.png'
-
 class DaytimeIcon(ImageIcon):
     imgFile = 'widgets/images/daytime.png'
 

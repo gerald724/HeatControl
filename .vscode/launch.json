@@ -16,7 +16,7 @@
             "name": "Python Debugger: UI",
             "type": "debugpy",
             "request": "launch",
-            "program": "HeatControlUI/HeatControlUI.py",
+            "program": "HeatControlUI/main.py",
             "console": "integratedTerminal"
         }
     ]

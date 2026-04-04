@@ -6,7 +6,6 @@ __pycache__
 *.pyo
 .DS_Store
 .idea
-.vscode
 .vs
 *.egg-info
 *.db
