@@ -6,30 +6,31 @@ from room import Room
 import time
 import datetime
 from habutil import MySQLdatabase
-from habutil import ConfigReader
-from habutil import NetDrive
 import socket
+import traceback
 
 
 def main(): 
     myhost = socket.gethostname()
-    print('HeatControl startin on ' + myhost)
+    print('HeatControl starting on ' + myhost)
     db = MySQLdatabase.HeatControlDataBase()
-    nd = NetDrive.NetDrive(NetDrive.KleinNAS)
-    conf = ConfigReader.ConfigReader("HAB/*.yml", nd)
-    if (myhost == "HeatControl") :
-        bad = Room (db, conf, "Bad", 2, -16, 17)         # Board Pins 3, 36, 11
-        kochen = Room (db, conf, "Kochen", 3,-20, 27)    # Board Pins 5, 38, 13
-        wohnen = Room (db, conf, "Wohnen", 4, -21, 22)   # Board Pins 7, 40, 15
-        
-    else :
-        gerald = Room (db, conf, "Gerald", 3, 18, 2)  # GPIO3: braunes Kabel an Temp-Sensor weiss; 
-                                                      # GPIO2: rotes Kabel an Sensor rot
-                                                      # GPIO18 Aktor braunes Kabel + irgendwo Power und Ground 
-        aussen = Room (db, conf, "Aussen", 27, 0, 17)  # GPIO27: weisses Kabel an Temp-Sensor blau
-                                                       # GPIO17: schwarzes Kabel an Temp-Sensor rot  
-        
-        
+    try:
+        if (myhost == "HeatControl") :
+            bad = Room (db, "Bad", 2, -16, 17)         # Board Pins 3, 36, 11
+            kochen = Room (db, "Kochen", 3,-20, 27)    # Board Pins 5, 38, 13
+            wohnen = Room (db, "Wohnen", 4, -21, 22)   # Board Pins 7, 40, 15
+            
+        else :
+            gerald = Room (db, "Gerald", 3, 18, 2)  # GPIO3: braunes Kabel an Temp-Sensor weiss; 
+                                                        # GPIO2: rotes Kabel an Sensor rot
+                                                        # GPIO18 Aktor braunes Kabel + irgendwo Power und Ground 
+            aussen = Room (db, "Aussen", 27, 0, 17)  # GPIO27: weisses Kabel an Temp-Sensor blau
+                                                        # GPIO17: schwarzes Kabel an Temp-Sensor rot  
+    except Exception as error: # work on python 3.x
+        timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+        print(f"{timestamp}: Exception occurred: {error}", file=sys.stderr)
+        traceback.print_exc()        
+
     while True:
         if (myhost == "HeatControl") :
             bad.loop_routine ()
@@ -40,12 +41,7 @@ def main():
             aussen.loop_routine ()
 
         sys.stdout.flush()    
-        time.sleep(15)
-        if os.path.exists(myhost + '.terminate'):
-            print ("Terminating according signal")
-            os.rename (myhost + '.terminate', myhost + '.terminate_x')
-            PowerRelais.cleanup() # this ensures a clean exit  
-            break
+        time.sleep(5)
 
 if __name__ == '__main__':
     try:
@@ -61,6 +57,7 @@ if __name__ == '__main__':
         # so only use it once your code is working
         timestamp = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")
         print ("{0}:Exception occurred: {1}".format(timestamp, str(e)), file=sys.stderr)
+        traceback.print_exc()        
 
     finally:
         PowerRelais.cleanup() # this ensures a clean exit  

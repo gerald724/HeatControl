@@ -1,0 +1,9 @@
+matplotlib==3.10.8
+mysql==0.0.3
+paramiko==4.0.0
+Pillow==12.2.0
+setuptools==82.0.1
+-e ../timerules
+tkcalendar==1.6.1
+tzdata==2026.1
+

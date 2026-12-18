@@ -1,10 +1,10 @@
 import platform
 
 bRaspi = platform.system() == "Linux"
-bRaspi = True
 
 if bRaspi :
     import RPi.GPIO as GPIO
+    import board
     import adafruit_dht
 else :
     print ("TempSensor: Modul INIT")
@@ -26,7 +26,13 @@ class TempSensor :
                 GPIO.output(self.powpin, GPIO.HIGH) # an
                 time.sleep(4)
             if (self.pin > 0) :
-                self.dhtDevice = adafruit_dht.DHT22(self.pin)
+                print ("Real TempSensor: PIN INIT{0}".format(pin))
+                pin_obj = getattr(board, f"D{self.pin}")   # BCM pin -> board.Dxx
+                self.dhtDevice = adafruit_dht.DHT22(pin_obj, use_pulseio=False)
+                if self.dhtDevice is None :
+                    print ("TempSensor: Fehler bei der Initialisierung des DHT22 Sensors an PIN {0}".format(pin))
+                else:
+                    print ("TempSensor: DHT22 Sensor an PIN {0} initialisiert".format(pin))
         else :
             print ("TempSensor: PIN INIT{0}".format(pin))
 

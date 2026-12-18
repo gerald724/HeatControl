@@ -1,6 +1,6 @@
 from tkinter import ttk, Spinbox, StringVar
 
-from ColorScale import ColorScale
+from TimeRules.ColorScale import ColorScale
 from TimeRules.TimeRule import TimeRule
 
 def get_time_rules_for_room(cur, room_name, from_date, to_date):

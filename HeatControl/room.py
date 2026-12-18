@@ -1,115 +1,103 @@
-from datetime import datetime
-from datetime import timedelta
-from tempsensor2 import TempSensor as TempSensor2
+from datetime import datetime, timedelta
+from habutil.tempsensor2 import TempSensor as TempSensor2
 from habutil import PowerRelais
-
-# classless helper function
-# returns a tuple:
-# - boolean: am I in night now
-# - float: hours until next change to opposite
-# parameters:
-# - tstart: datetime (only time-part is used) time, when night starts
-# - tend:   datetime (only time-part is used) time, when night ends
-def nightCalculator (tstart, tend, t_at = None):
-    if t_at == None :
-        t_at = datetime.now()
-    t_at = t_at.replace (year=1900, month=1, day=1)
-    if (t_at > tstart or t_at < tend) :
-        bNight = True
-        delta = tend - t_at
-    else :
-        bNight = False
-        delta = tstart - t_at
-    hDiff = delta.seconds / 3600
-    return (bNight, hDiff) 
+from habutil.HeatControlRule import get_time_rules_for_room
+from TimeRules.BerlinTimeZone import now_berlin
 
 class Room :
     """ room class owns the sensor and the actor and does the control work """
     
-    def __init__(self, db, conf, name, s_pin, a_pin, ino):
+    def __init__(self, db, name, s_pin, a_pin, ino):
         self.name = name
         self.db = db
-        self.conf = conf
         self.sensor = TempSensor2 (s_pin, ino)
         self.actor = PowerRelais.PowerRelais (a_pin)
-        self.cyclestart = 0
         self.heattime = 0
-        self.heatspeed = 0
-        self.update_params()
+        self.heat_speed = db.get_heat_speed(name)       # Grad pro Stunde
+        self.current_temp = 20.0
+        self.cycle_start = None
+        self.cycle_len = 30         # Minuten
+        self.corridor = self.heat_speed * self.cycle_len / 60.0        # Grad, ab dem es sich lohnt, die Heizung auf volle Leistung zu schalten, anstatt nur teilweise zu heizen
+        self.rules = []      
         
+    def load_rules(self, look_ahead_hours=24):
+        cur = self.db.conn.cursor()
+        jetzt = now_berlin()  # MEZ
+        self.rules = get_time_rules_for_room(cur, self.name, jetzt, jetzt + timedelta(hours=look_ahead_hours))
 
-    def get_target_temp_at (self, reqTime):
-        (bNight, hours_left) = nightCalculator (self.night_start, self.night_end, reqTime)
-        if bNight :
-            # Nachtphase
-            reduction = self.night_diff
-            if (self.heatspeed > 0) :
-                # Implementierung einer Vorausschau: am Ende der Nachtphase soll target wieder erreicht sein
-                # heatspeed gibt an, wieviel Grad Erwärmung pro Stunde erreicht werden können.
-                reduction = self.heatspeed * hours_left * -1
-#               print ("{0} Grad * {1} Stunden = {2} Reduktion".format(self.heatspeed, night_hours_left, reduction))
-                if reduction < self.night_diff:
-                    reduction = self.night_diff
-#               print ("-> Reduktion = {0}".format(reduction))
-#               print ("-> Target = {0}".format(self.target_temp + reduction))
-            # ohne Vorausschau wird die verringerte Nachttemperatur angegeben
-            return self.target_temp + reduction
-        else :
-            # Tagphase - immer target
-            return self.target_temp
+    # ermittelt die Zieltemperatur für die nächsten 48 Stunden und berechnet, ob bereits jetzt eine Anhebung der Temperatur notwendig ist, um die Zieltemperatur zum richtigen Zeitpunkt zu erreichen
+    def get_target_temperature(self, look_ahead_hours=24):
+        self.load_rules(look_ahead_hours)
+        max_target = 0.0
+        jetzt = now_berlin()  # MEZ
+        for minutes_ahead in range(0, 60*look_ahead_hours, self.cycle_len): # bis zu look_ahead_hours Stunden in die Zukunft schauen, in Schritten von cycle_len
+            target_temp = self.get_target_temperature_at(jetzt + timedelta(minutes=minutes_ahead))
+            now_needed = target_temp - (self.heat_speed * (minutes_ahead / 60.0))
+ #           print (f"Target temperature for room {self.name} at {(jetzt + timedelta(minutes=minutes_ahead)).strftime('%d.%m. %H:%M')}: {target_temp} -> {now_needed}°C")
+            if now_needed > max_target:
+                max_target = now_needed
+        return max_target
 
-    def get_target_temp (self):
-        return self.get_target_temp_at (self.cyclestart)
+    # ermittelt die Zieltemperatur für einen bestimmten Zeitpunkt auf Basis der gültigen Regeln
+    def get_target_temperature_at(self, at_time):
+        ret = 12.0
+        for rule in self.rules:
+            if rule.applies_at(at_time):
+                ret = rule.temperatur
+                break
+        return ret
     
-    
-    def update_params (self):
-        try:
-            self.target_temp = self.conf.getVar ("target_temp", self.name, 18)
-            self.corridor = self.conf.getVar ("corridor", self.name, 2)
-            self.cyclelen = self.conf.getVar ("cyclelen", self.name, 30)
-            self.night_start = self.conf.getTimeVar ("night_start", self.name, 20)
-            self.night_end = self.conf.getTimeVar ("night_end", self.name, 7)
-            self.night_diff = self.conf.getVar ("night_diff", self.name, -5)
-            self.heatspeed = self.conf.getVar ("heat_speed", self.name, 0.5)
-        except:
-            self.db.create_error (self.name, "Cannot read room params from Config-File")
-          
-        
+    def check_new_cycle (self):
+        if self.cycle_start is None or (now_berlin() - self.cycle_start).total_seconds() > self.cycle_len * 60 or self.rules_changed():
+            self.start_cycle()
+            self.cycle_start = now_berlin()
+
+    def rules_changed(self):
+        cur = self.db.conn.cursor()
+        cur.execute('SELECT MAX(last_modified) FROM time_rules WHERE target = %s', (self.name,))
+        row = cur.fetchone()
+        if row is not None:
+            last_modified = row[0]
+            last_modified = last_modified.replace(tzinfo=self.cycle_start.tzinfo) if last_modified is not None else None
+            return last_modified is not None and (self.cycle_start is None or last_modified > self.cycle_start)
+        return False
+
     def start_cycle (self) :
-        self.cyclestart = datetime.now()
-        self.update_params()
+        self.cycle_start = now_berlin()
 
         values = self.sensor.read ()
         temp = float(values[0])
         hum = float(values[1])
         diff = 0
+        tt = 0
         if (self.actor.enabled()):
+            tt = self.get_target_temperature()
             if (temp < 5) :
-                temp = self.get_target_temp()             # Sonderfall: Sensor funktioniert nicht -> besser nicht heizen, als dauerheizen -> Heizung aus
-            diff = self.get_target_temp() - temp
+                temp = tt             # Sonderfall: Sensor funktioniert nicht -> besser nicht heizen, als dauerheizen -> Heizung aus
+            diff = tt - temp
             if (diff < 0) :                          # it's already too warm
                 self.heattime = 0                      # don't heat during this cycle
                 self.actor.set_state (False)        # switch heating off
             elif (diff > self.corridor) :    # it's by far too cold
-                self.heattime = self.cyclelen      # completely heat during this cycle 
+                self.heattime = self.cycle_len      # completely heat during this cycle 
                 self.actor.set_state (True)         # switch heating on
             else :
                 if (self.corridor > 0) :
-                    self.heattime = self.cyclelen * diff / self.corridor
+                    self.heattime = self.cycle_len * diff / self.corridor
                 else :
                     self.heattime = 0;
                 self.actor.set_state (True)              # switch heating on
-        print ("{0},T: CY,{1},{2:.2f},{3:.2f},{4:.2f}%,{5:.2f}".format(self.cyclestart.strftime("%d.%m.%Y %H:%M:%S"),self.name, temp, self.get_target_temp(),self.heattime/self.cyclelen*100,hum))
-#        print ("{0},T: CY,{1},{2},{3},{4},{5}".format(self.cyclestart.strftime("%d.%m.%Y %H:%M:%S"),self.name, temp, self.get_target_temp(),self.heattime, self.cyclelen))
-        self.db.create_cycle(self.name, diff, self.heattime, self.cyclelen, self.corridor, temp, hum)
+        print ("{0},T: CY_NEW,{1},{2:.2f},{3:.2f},{4:.2f}%,{5:.2f}".format(self.cycle_start.strftime("%d.%m.%Y %H:%M:%S"),self.name, temp, tt,self.heattime/self.cycle_len*100,hum))
+        self.db.create_cycle(self.name, diff, self.heattime, self.cycle_len, self.corridor, temp, hum)
 
         
     def loop_routine (self) :
-        curtime = datetime.now()
+        curtime = now_berlin()
 
-        if (self.cyclestart == 0 or curtime > self.cyclestart + timedelta(minutes = self.cyclelen)) :
+        if (self.cycle_start is None or self.rules_changed() or curtime > self.cycle_start + timedelta(minutes = self.cycle_len)) :
             self.start_cycle()
         else :
-            elapsed  = (curtime - self.cyclestart).total_seconds() / 60
+            elapsed  = (curtime - self.cycle_start).total_seconds() / 60
             if (elapsed > self.heattime) :
                 self.actor.set_state (False)    # switch heating off
+    

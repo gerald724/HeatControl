@@ -1,11 +1,10 @@
 import threading
 from tkinter import Frame, Label, Spinbox, messagebox, ttk
-from HeatControlUI.HeatControlRule import HeatControlRule, get_time_rules_for_room
+from habutil.HeatControlRule import HeatControlRule, get_time_rules_for_room
 from TimeRules.Database import get_database
 from TimeRules.Holidays import get_all_holidays
-from TimeRules.language import MONTHS
 from datetime import datetime, time, timedelta
-from Chart import TemperatureChart
+from HeatControlUI.Chart import TemperatureChart
 from TimeRules.WeekCanvas import WeekCanvas
 from TimeRules.widgets.RepeatButton import RepeatButton
 
@@ -36,13 +35,12 @@ class RoomFrame(Frame):
         weekday = self.focus_date.weekday()  # Monday is 0 and Sunday is 6
         self.focus_date -= timedelta(days=weekday)
 
-        font = ("TkDefaultFont", 10)
         header = ttk.Frame(self)
         header.grid(row=row, column=0, columnspan=1, sticky="ew")
         row += 1
         header.columnconfigure(99, weight=1)        # spacer column for scroll buttons to be right aligned
 
-        self.week_label = ttk.Label(header, text=MONTHS[self.focus_date.month - 1] + self.focus_date.strftime(' %Y (KW%W)'), font=(None, 14))
+        self.week_label = ttk.Label(header, text=self.focus_date.strftime('%B %Y (KW%W)'), font=(None, 14))
         self.week_label.grid(row=0, column=0, sticky="w", padx=8, pady=6)
 
         self.prev_button = RepeatButton(header, text="<", command=self.prev_week, repeat_command=self.prev_week_title_only)
@@ -67,7 +65,8 @@ class RoomFrame(Frame):
 
     def next_week(self):
         self.focus_date += timedelta(days=7)
-        self.draw()
+        self.calendar.draw(self.focus_date)
+        self.load_data()
 
     def next_week_title_only(self):
         self.focus_date += timedelta(days=7)
@@ -75,7 +74,8 @@ class RoomFrame(Frame):
 
     def prev_week(self):
         self.focus_date -= timedelta(days=7)
-        self.draw()
+        self.calendar.draw(self.focus_date)
+        self.load_data()
 
     def draw(self):
         self.draw_title()
@@ -87,19 +87,19 @@ class RoomFrame(Frame):
         self.draw_title()
 
     def draw_title(self):
-        self.week_label['text'] = MONTHS[self.focus_date.month - 1] + self.focus_date.strftime(' %Y (KW%W)')
+        self.week_label['text'] = self.focus_date.strftime('%B %Y (KW%W)')
 
     def draw_rules(self):
         cur = self.rule_db.conn.cursor()
-        rules = get_time_rules_for_room(cur, self.name, self.focus_date, self.focus_date + timedelta(days=6))
-        for rule in rules:
+        rules = get_time_rules_for_room(cur, self.name, self.focus_date, self.focus_date + timedelta(days=7))
+        for rule in reversed(rules):        # the rules are sorted by priority and start time, so we have to draw them in reverse order to have the higher priority rules on top
             rule.draw(self.calendar)
 
     def on_resize(self, event):
         self.draw()
 
     def draw_holidays(self):
-        holidays = self.rule_db.get_holidays(self.focus_date.date(), (self.focus_date + timedelta(days=6)).date())
+        holidays = self.rule_db.get_holidays(self.focus_date.date(), (self.focus_date + timedelta(days=7)).date())
         for h in holidays:
             self.calendar.draw_holiday(h[0], h[1])
 
@@ -107,26 +107,29 @@ class RoomFrame(Frame):
         self.load_data()
 
     def load_data(self):
-        if self.name != "Aussen":
-            self.calendar.draw(self.focus_date)
-            self.draw_rules()
-            self.draw_holidays()
-
         days = 7
-        limit = datetime.now() - timedelta(hours=int(days * 24))
-        valuepoints = int(days * 48) # 48 data points per day (every 30 minutes)
-        grouping = max(1, int(round(valuepoints / 100)))  # Aim for around 100 points in the chart
-        # Spaltennamenr: time,room,delta,heattime,cyclelen,corridor,temp,humidity
-        print(f"Loading chart data for room {self.name}, valuepoints {valuepoints}, grouping {grouping}")
-        if grouping > 1:
-            query = f'SELECT MIN(time) as time, AVG(temp) as avg_temp, AVG(delta) as avg_delta ' \
-                    f'FROM (SELECT (ROW_NUMBER() OVER (ORDER BY time) - 1) DIV {grouping} as group_num, ' \
-                    f'time, temp, delta FROM Cycles WHERE time >= "{limit}" AND room="{self.name}") as grouped ' \
-                    f'GROUP BY group_num ORDER BY time DESC'
-        else:
-            query = f'SELECT time, temp, delta from Cycles WHERE room="{self.name}" AND time > "{limit}" ORDER BY time DESC'
-        rows = self.db.Select(query)
-        if rows is None:
-            messagebox.showerror("Fehler", f"Datenbankabfrage für Raum {self.name} fehlgeschlagen.")
+        end = self.focus_date + timedelta(days=days)
+        if self.focus_date > datetime.now():
             rows = []
-        self.chart.update_chart([row[0] for row in rows], [row[1] for row in rows], [row[1]+row[2] for row in rows])
+        else:
+            where_clause = f'room="{self.name}" AND time >= "{self.focus_date}" AND time <= "{end}"'
+            valuepoints = days * 48 # 48 data points per day (30 min intervals)
+            if valuepoints > 500:
+                grouping = int(round(valuepoints / 100))
+                print(f"Loading chart data for room {self.name}, valuepoints {valuepoints}, grouping {grouping}")
+                query = f'SELECT MIN(time) as time, AVG(temp) as avg_temp, AVG(delta) as avg_delta, AVG(heatrate) as avg_heatrate ' \
+                        f'FROM (SELECT (ROW_NUMBER() OVER (ORDER BY time) - 1) DIV {grouping} as group_num, ' \
+                        f'time, temp, delta, heattime/cyclelen as heatrate FROM Cycles WHERE {where_clause}) as grouped ' \
+                        f'GROUP BY group_num ORDER BY time DESC'
+            else:
+                print(f"Loading chart data for room {self.name}, valuepoints {valuepoints}")
+                query = f'SELECT time, temp, delta, heattime/cyclelen from Cycles WHERE {where_clause} ORDER BY time DESC'
+            start = datetime.now()
+            rows = self.db.Select(query)
+            duration = (datetime.now() - start).total_seconds()
+            print(f"Chart data for room {self.name} loaded in {duration:.2f} seconds")
+            if rows is None:
+                messagebox.showerror("Fehler", f"Datenbankabfrage für Raum {self.name} fehlgeschlagen.")
+                rows = []
+                                # times,                  temperature               heat rate                      target temperature (delta)
+        self.chart.update_chart([row[0] for row in rows], [row[1] for row in rows], [row[3]*100 for row in rows], [row[1]+row[2] for row in rows])

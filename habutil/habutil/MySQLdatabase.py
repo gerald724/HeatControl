@@ -5,37 +5,37 @@ Created on Fri Mar 12 11:39:05 2021
 @author: Gerald
 """
 import platform
-bNoMock = platform.system() == "Linux"
+bMock = platform.system() != "Linux"
 
 import sys
 from datetime import datetime
+from mysql.connector import connect, Error
 
 class HeatControlDataBase :
     def __init__ (self, bForce = False):
-        global bNoMock
         self.conn = None
         self.cache = []
-        if bForce:
-            bNoMock = True
-        if bNoMock :
-            from mysql.connector import connect, Error
-            try:
-                self.conn = connect(host="192.168.178.34", port=3307, user="localHAB", password="Python_73-pI", database="localHAB")
-            except Error as e:
-                print("{0}: {1}".format(self.now(), e), file=sys.stdout)
-        else :
-            print("DB init")
+        try:
+            self.connect()
+        except Error as e:
+            print("{0}: {1}".format(self.now(), e), file=sys.stdout)
+
+    def connect(self):
+        try:
+            self.conn = connect(host="192.168.178.34", port=3307, user="localHAB", password="Python_73-pI", database="localHAB", autocommit=True)
+        except Error as e:
+            print("{0}: {1}".format(self.now(), e), file=sys.stdout)
 
 #-----------------------------------------------------
 #   general execution method for all INSERT statements
 #-----------------------------------------------------
     def create(self, sql ):
-        global bNoMock
-        if bNoMock :
+        global bMock
+        if not bMock :
             from mysql.connector import connect, Error
             if self.conn == None:       # connection lost last time - try reconnect and flush cache
                 try:
-                    self.conn = connect(host="192.168.178.34", port=3307, user="localHAB", password="Python_73-pI", database="localHAB")
+                    self.connect()
                     cur = self.conn.cursor()
                     for i in range (0, len(self.cache)-1):
                         cur.execute(self.cache[i])
@@ -89,15 +89,17 @@ class HeatControlDataBase :
 #   General select 
 #-----------------------------------------------------
     def Select(self, selString, mockResult = 0):
-        global bNoMock
-        if bNoMock :
-            try:
-                cur = self.conn.cursor()
-                cur.execute(selString)
-                result = cur.fetchall()
-            except Error as e:
-                print("{0}: {1}".format(self.now(), e), file=sys.stdout)
+        try:
+            cur = self.conn.cursor()
+            cur.execute(selString)
+            result = cur.fetchall()
             return result
-        else :
-            print("DB {0}:{1}".format(self.now(), selString))
-            return mockResult
+        except Error as e:
+            print("{0}: {1}".format(self.now(), e), file=sys.stdout)
+            return None
+
+    def get_heat_speed(self, room):
+        result = self.Select(f'SELECT heat_speed FROM RoomParams WHERE rname="{room}"')
+        if result is not None and len(result) > 0 and result[0][0] is not None:
+            return result[0][0]
+        return 1.0

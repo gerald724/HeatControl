@@ -1,7 +1,6 @@
 import platform
 
 bRaspi = platform.system() == "Linux"
-bRaspi = True
 
 if bRaspi :
     import RPi.GPIO as GPIO

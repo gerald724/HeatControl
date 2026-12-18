@@ -17,4 +17,8 @@ def get_room_icons():
         'Bad': load_icon(os.path.join(icons_path, 'bathroom.png')),
         'Gerald': load_icon(os.path.join(icons_path, 'office.png')),
         'Aussen': load_icon(os.path.join(icons_path, 'outside.png')),
+        'raspberry1': load_icon(os.path.join(icons_path, 'raspberry1.png')),
+        'raspberry2': load_icon(os.path.join(icons_path, 'raspberry2.png')),
+        'warning': load_icon(os.path.join(icons_path, 'warn.png')),
+        'ok': load_icon(os.path.join(icons_path, 'ok.png')),
     }
